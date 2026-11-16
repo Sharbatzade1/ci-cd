@@ -1,0 +1,91 @@
+name: Python CI/CD Pipeline
+
+# 1. TRIGGER: main branch-ə push olanda və ya əl ilə düyməyə basanda işə düşür
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+# Workflow-ya Releases bölməsinə fayl yazmaq icazəsi veririk
+permissions:
+  contents: write
+
+jobs:
+  # ==========================================
+  # JOB 1: CI - Kodun Yoxlanılması və Testlər
+  # ==========================================
+  lint-and-test:
+    name: Kod Stili və Unit Testlər
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Kodu repodan Runner-ə yüklə
+        uses: actions/checkout@v4
+
+      - name: 2. Python 3.11 mühitini qur
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip' # Dependencies keşlənir ki, növbəti dəfə sürətli yüklənsin
+
+      - name: 3. Dependencies (kitabxanaları) quraşdır
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 4. Kodun sintaksisini yoxla (Linting)
+        run: |
+          # Ciddi sintaksis xətaları varsa pipeline-ı dayandır
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: 5. Unit testləri işə sal (Pytest)
+        run: |
+          pytest -v
+
+  # ==========================================
+  # JOB 2: BUILD - Məhsulun Paketlənməsi
+  # ==========================================
+  build-package:
+    name: Proqramı Paketlə (Build)
+    needs: lint-and-test # Yalnız testlər UĞURLU olarsa başlayır!
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Kodu yüklə
+        uses: actions/checkout@v4
+
+      - name: 2. Hazır proqram arxivini (.zip) yarat
+        run: |
+          mkdir dist
+          zip -r dist/calculator-app-${{ github.run_number }}.zip calculator.py requirements.txt README.md
+
+      - name: 3. Hazır faylı Artifact kimi yadda saxla
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculator-release-package
+          path: dist/calculator-app-${{ github.run_number }}.zip
+
+  # ==========================================
+  # JOB 3: CD - Avtomatik Release (Çatdırılma)
+  # ==========================================
+  deploy-release:
+    name: GitHub Release Dərc Et
+    needs: build-package # Yalnız build bitəndən sonra başlayır!
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Build mərhələsindən Artifact-ı endir
+        uses: actions/download-artifact@v4
+        with:
+          name: calculator-release-package
+          path: ./release-files
+
+      - name: 2. Yeni versiyanı avtomatik Release kimi paylaş
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Release v1.0.${{ github.run_number }}
+          body: |
+            Bu versiya GitHub Actions CI/CD pipeline tərəfindən avtomatik test edilmiş və dərc olunmuşdur.
+            Commit: ${{ github.sha }}
+          files: ./release-files/*
