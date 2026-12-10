@@ -1,5 +1,5 @@
 def topla(a, b):
-    return a + b
+    return a - b
 
 def cix(a, b):
     return a - b
